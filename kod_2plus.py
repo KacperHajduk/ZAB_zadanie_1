@@ -15,7 +15,7 @@ for _strumien in (sys.stdout, sys.stderr):
         pass
 
 # sciezka do danych
-SCIEZKA = Path(__file__).resolve().parent
+SCIEZKA = Path(__file__).resolve().parent if "__file__" in globals() else Path(".")
 PLIK = SCIEZKA / "ka02.csv"
 WYNIKI_ROOT = SCIEZKA / "wyniki"
 
@@ -63,7 +63,7 @@ df["t1"] = (df["trt"] == 1).astype(int)          # 1 = czynnik, 0 = kontrola
 
 
 # CZESC 1: analiza struktury danych i brakow danych
-WYNIKI = WYNIKI_ROOT / "czesc1"
+WYNIKI = WYNIKI_ROOT / "1"
 WYNIKI.mkdir(exist_ok=True)
 
 tytul("1.1 Metadane")
@@ -316,7 +316,6 @@ fig.tight_layout()
 zapisz(fig, "w08_rozklady_wg_braku.png")
 
 
-# wykres jak na zajeciach (Lab26): braki chg zastapione wartoscia -8
 df["chg8"] = df["chg"].fillna(-8)
 fig, ax = plt.subplots(1, 2, figsize=(13, 4.5), sharey=True)
 for s, d in df.groupby("stan"):
@@ -348,7 +347,7 @@ zapisz(fig, "w10_macierz_brakow.png")
 
 
 # CZESC 2: ocena mechanizmu brakow danych + model ANCOVA przy zalozeniu MCAR
-WYNIKI = WYNIKI_ROOT / "czesc2"
+WYNIKI = WYNIKI_ROOT / "2"
 WYNIKI.mkdir(exist_ok=True)
 tytul("2.1 Dane")
 print("n =", len(df), " braki y_t2 =", df.m.sum(), f"({df.m.mean() * 100:.1f}%)")
@@ -618,7 +617,7 @@ zapisz(fig, "w06_reszty.png")
 M = 500          # liczba imputacji
 SEED = 2012      # ziarno
 
-OUT_DIR = WYNIKI_ROOT / "czesc3"
+OUT_DIR = WYNIKI_ROOT / "3_mcar_mar"
 OUT_DIR.mkdir(exist_ok=True)
 pd.set_option("display.width", 200, "display.max_columns", 20,
               "display.float_format", lambda v: f"{v:,.4f}")
@@ -704,8 +703,8 @@ from scipy import optimize
 
 M = 500          # liczba imputacji
 SEED = 2012      # ziarno
-REF_FILE = WYNIKI_ROOT / "czesc3" / "ancova_mar_rubin.csv"   # wynik MAR z czesci 3 (test poprawnosci)
-OUT_DIR = WYNIKI_ROOT / "czesc3c"
+REF_FILE = WYNIKI_ROOT / "3_mcar_mar" / "ancova_mar_rubin.csv"   # wynik MAR z czesci 3 (test poprawnosci)
+OUT_DIR = WYNIKI_ROOT / "3_mnar"
 OUT_DIR.mkdir(exist_ok=True)
 tytul("3c Scenariusz MNAR i analiza punktu krytycznego (tipping point)")
 
@@ -851,5 +850,223 @@ podsum = pd.DataFrame({
     "δ": [0.0, DELTA_KRYT],
 }).set_index("scenariusz")
 
+# CZESC 5: diagnostyka imputacji wielokrotnej i podsumowanie projektu
+OUT_DIR = WYNIKI_ROOT / "4_5"
+OUT_DIR.mkdir(exist_ok=True)
+tytul("5. Diagnostyka imputacji wielokrotnej i podsumowanie projektu")
+
+miss_mask = df["y_t2"].isna()
+
+# 5.1. Porownanie CC oraz MI MAR (model wspolny vs osobny by="trt")
+res_cc = mi.complete_case(df)
+imps_shared = mi.impute(df, m=M, seed=SEED, delta=0.0, by=None)
+res_mar_shared = mi.analyze(imps_shared)
+imps_by = mi.impute(df, m=M, seed=SEED, delta=0.0, by="trt")
+res_mar_by = mi.analyze(imps_by)
+
+key_params = ["LSM trt=1", "LSM trt=2", "LSM diff 1-2"]
+cols_est = ["estimate", "se", "ci_low", "ci_high", "df", "t", "p"]
+
+comp_tab = pd.concat(
+    {
+        "CC (MCAR)": res_cc.loc[key_params, cols_est],
+        "MI MAR (wspolny)": res_mar_shared.loc[key_params, cols_est],
+        "MI MAR (osobny by=trt)": res_mar_by.loc[key_params, cols_est],
+    },
+    axis=1,
+)
+print("5.1. POROWNANIE MODELI (CC vs MI MAR):")
+print(comp_tab.to_string(), "\n")
+comp_tab.to_csv(OUT_DIR / "porownanie_cc_mar_warianty.csv")
+
+# 5.2. Miary diagnostyczne Rubina
+diag_cols = ["within", "between", "total", "r", "gamma", "lambda_", "efficiency"]
+diag_tab = pd.concat(
+    {
+        "MI MAR (wspolny)": res_mar_shared.loc[key_params, diag_cols],
+        "MI MAR (osobny by=trt)": res_mar_by.loc[key_params, diag_cols],
+    },
+    axis=1,
+)
+print("5.2. DIAGNOSTYKA RUBINA:")
+print(diag_tab.to_string(), "\n")
+diag_tab.to_csv(OUT_DIR / "diagnostyka_rubin.csv")
+
+# 5.3. Porownanie rozkladow: obserwowane, imputowane i caly zbior (N=805)
+imp_only_sh_all = pd.concat([d.loc[miss_mask] for d in imps_shared], ignore_index=True)
+imp_only_by_all = pd.concat([d.loc[miss_mask] for d in imps_by], ignore_index=True)
+full_sh_all = pd.concat(imps_shared, ignore_index=True)
+full_by_all = pd.concat(imps_by, ignore_index=True)
+
+global_rows = []
+for g in [1, 2]:
+    obs_g = df.loc[(df["trt"] == g) & (~miss_mask), "chg"]
+    imp_only_sh = imp_only_sh_all.loc[imp_only_sh_all["trt"] == g, "chg"]
+    imp_only_by = imp_only_by_all.loc[imp_only_by_all["trt"] == g, "chg"]
+    comp_sh = full_sh_all.loc[full_sh_all["trt"] == g, "chg"]
+    comp_by = full_by_all.loc[full_by_all["trt"] == g, "chg"]
+
+    global_rows.append(
+        {
+            "grupa_trt": g,
+            "n_obs": len(obs_g),
+            "obs_mean": obs_g.mean(),
+            "obs_sd": obs_g.std(),
+            "n_miss": int(((df["trt"] == g) & miss_mask).sum()),
+            "imp_sh_mean": imp_only_sh.mean(),
+            "imp_sh_sd": imp_only_sh.std(),
+            "imp_by_mean": imp_only_by.mean(),
+            "imp_by_sd": imp_only_by.std(),
+            "full_sh_mean": comp_sh.mean(),
+            "full_sh_sd": comp_sh.std(),
+            "full_by_mean": comp_by.mean(),
+            "full_by_sd": comp_by.std(),
+        }
+    )
+
+dist_global_df = pd.DataFrame(global_rows).set_index("grupa_trt")
+print("5.3A. ROZKLADY GLOBALNE (OBS vs IMP vs CALY ZBIOR):")
+print(dist_global_df.to_string(), "\n")
+dist_global_df.to_csv(OUT_DIR / "porownanie_rozkladow_globalne.csv")
+
+# Porownanie warunkowe w warstwach trt x x2 (srednia imputacja na pacjenta)
+mean_imp_chg = pd.concat([d["chg"] for d in imps_shared], axis=1).mean(axis=1)
+
+cond_rows = []
+for g in [1, 2]:
+    for x2_val in sorted(df["x2"].dropna().unique()):
+        obs_sub = df.loc[(df["trt"] == g) & (df["x2"] == x2_val) & (~miss_mask), "chg"]
+        imp_sub = imp_only_sh_all.loc[
+            (imp_only_sh_all["trt"] == g) & (imp_only_sh_all["x2"] == x2_val), "chg"
+        ]
+        imp_patient_mean = mean_imp_chg.loc[
+            (df["trt"] == g) & (df["x2"] == x2_val) & miss_mask
+        ]
+        mwu = stats.mannwhitneyu(obs_sub, imp_patient_mean, alternative="two-sided")
+        cond_rows.append(
+            {
+                "trt": g,
+                "x2": x2_val,
+                "n_obs": len(obs_sub),
+                "n_miss": len(imp_patient_mean),
+                "obs_mean": obs_sub.mean(),
+                "obs_sd": obs_sub.std(),
+                "imp_mean": imp_sub.mean(),
+                "imp_sd": imp_sub.std(),
+                "roznica": imp_sub.mean() - obs_sub.mean(),
+                "mwu_p": mwu.pvalue,
+            }
+        )
+
+dist_cond_df = pd.DataFrame(cond_rows).set_index(["trt", "x2"])
+print("5.3B. ROZKLADY WARUNKOWE W WARSTWACH (TRT x X2):")
+print(dist_cond_df.to_string(), "\n")
+dist_cond_df.to_csv(OUT_DIR / "porownanie_rozkladow_warunkowe.csv")
+
+# Wykres zbieznosci wzgledem liczby imputacji m (skala log)
+m_grid = np.unique(
+    np.concatenate([np.arange(2, 20, 1), np.arange(20, 100, 5), np.arange(100, M + 1, 25)])
+)
+stab_est, stab_low, stab_high, stab_se = [], [], [], []
+fits_shared = [mi.ancova(d) for d in imps_shared]
+vcom = fits_shared[0]["df_resid"]
+q_all = [f["est"]["LSM diff 1-2"] for f in fits_shared]
+u_all = [f["var"]["LSM diff 1-2"] for f in fits_shared]
+
+for m_cur in m_grid:
+    r_cur = mi.rubin(q_all[:m_cur], u_all[:m_cur], vcom=vcom)
+    stab_est.append(r_cur["estimate"])
+    stab_low.append(r_cur["ci_low"])
+    stab_high.append(r_cur["ci_high"])
+    stab_se.append(r_cur["se"])
+
+fig, ax = plt.subplots(1, 2, figsize=(13, 4.8))
+ax[0].plot(m_grid, stab_est, color="#1f4e78", lw=2.2, label="Oszacowanie LSM diff 1-2")
+ax[0].fill_between(m_grid, stab_low, stab_high, color="#1f4e78", alpha=0.16, label="95% CI")
+ax[0].axhline(res_mar_shared.loc["LSM diff 1-2", "estimate"], color="#333333", ls="--", lw=1.1, label=f"M={M}")
+ax[0].axvline(50, color="#888888", ls=":", lw=1.0, label="m=50")
+ax[0].set_xscale("log")
+ax[0].set_xticks([2, 5, 10, 20, 50, 100, 250, 500])
+ax[0].get_xaxis().set_major_formatter(plt.ScalarFormatter())
+ax[0].set(title="Zbieznosc oceny roznicy LSM (1 - 2) i 95% CI", xlabel="Liczba imputacji m (skala log)", ylabel="LSM 1 - 2")
+ax[0].grid(alpha=0.25, which="both")
+ax[0].legend(loc="lower right", fontsize=8.5)
+
+ax[1].plot(m_grid, stab_se, color="#b83b3b", lw=2.2, label="SE (Rubin)")
+ax[1].axhline(res_mar_shared.loc["LSM diff 1-2", "se"], color="#333333", ls="--", lw=1.1, label=f"M={M}")
+ax[1].axvline(50, color="#888888", ls=":", lw=1.0, label="m=50")
+ax[1].set_xscale("log")
+ax[1].set_xticks([2, 5, 10, 20, 50, 100, 250, 500])
+ax[1].get_xaxis().set_major_formatter(plt.ScalarFormatter())
+ax[1].set(title="Zbieznosc bledu standardowego SE wzgledem m", xlabel="Liczba imputacji m (skala log)", ylabel="SE")
+ax[1].grid(alpha=0.25, which="both")
+ax[1].legend(loc="upper right", fontsize=8.5)
+
+fig.tight_layout()
+fig.savefig(OUT_DIR / "diag_stabilnosc_m.png", dpi=150)
+plt.close(fig)
+
+# Wykres gestosci KDE: obserwowane vs imputowane vs caly zbior
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
+grid_x = np.linspace(-9, 9, 350)
+
+for idx, g in enumerate([1, 2]):
+    ax_g = axes[idx]
+    obs_g = df.loc[(df["trt"] == g) & (~miss_mask), "chg"]
+    imp_sh_g = imp_only_sh_all.loc[imp_only_sh_all["trt"] == g, "chg"]
+    imp_by_g = imp_only_by_all.loc[imp_only_by_all["trt"] == g, "chg"]
+    full_sh_g = full_sh_all.loc[full_sh_all["trt"] == g, "chg"]
+
+    ax_g.plot(grid_x, stats.gaussian_kde(obs_g)(grid_x), color="#111111", lw=2.3, label=f"Obserwowane (n={len(obs_g)}, SD={obs_g.std():.2f})")
+    ax_g.plot(grid_x, stats.gaussian_kde(imp_sh_g)(grid_x), color="#1f4e78", lw=2.0, ls="--", label=f"Imp MAR wspolny (SD={imp_sh_g.std():.2f})")
+    ax_g.plot(grid_x, stats.gaussian_kde(imp_by_g)(grid_x), color="#2e8b57", lw=2.0, ls=":", label=f"Imp MAR osobny (SD={imp_by_g.std():.2f})")
+    ax_g.fill_between(grid_x, 0, stats.gaussian_kde(full_sh_g)(grid_x), color="#1f4e78", alpha=0.10, label=f"Caly zbior po MI (N={int((df['trt'] == g).sum())}, SD={full_sh_g.std():.2f})")
+
+    ax_g.axvline(obs_g.mean(), color="#111111", ls="-", lw=0.9, alpha=0.6)
+    ax_g.axvline(imp_sh_g.mean(), color="#1f4e78", ls="--", lw=0.9, alpha=0.6)
+    ax_g.set(title=f"Rozklad CHG w grupie TRT = {g}", xlabel="Zmiana CHG (y_t2 - y_t1)", ylabel="Gestosc KDE" if idx == 0 else "")
+    ax_g.grid(alpha=0.25)
+    ax_g.legend(fontsize=8.2, loc="upper left")
+
+fig.tight_layout()
+fig.savefig(OUT_DIR / "diag_rozklady_obs_vs_imp.png", dpi=150, bbox_inches="tight")
+plt.close(fig)
+
+# 5.4. Zbiorcza tabela decyzyjna projektu (CC + MAR + scenariusze MNAR)
+summary_rows = []
+
+
+def add_summary_row(label: str, assumption: str, res_df: pd.DataFrame) -> None:
+    row = res_df.loc["LSM diff 1-2"]
+    sig = "Tak (p < 0.05)" if row["p"] < 0.05 else "Nie (p >= 0.05)"
+    summary_rows.append(
+        {
+            "Metoda": label,
+            "Zalozenie": assumption,
+            "LSM trt=1": res_df.loc["LSM trt=1", "estimate"],
+            "LSM trt=2": res_df.loc["LSM trt=2", "estimate"],
+            "LSM diff 1-2": row["estimate"],
+            "SE": row["se"],
+            "CI_low": row["ci_low"],
+            "CI_high": row["ci_high"],
+            "p": row["p"],
+            "Istotnosc": sig,
+        }
+    )
+
+
+add_summary_row("Complete Case (CC)", "MCAR", res_cc)
+add_summary_row("MI - model wspolny (M=500)", "MAR", res_mar_shared)
+add_summary_row("MI - model osobny by=trt (M=500)", "MAR (interakcje)", res_mar_by)
+
+for d_val in [-2.0, -1.0, 1.0, 2.0]:
+    imps_mnar = mi.impute(df, m=M, seed=SEED, delta=d_val, by=None)
+    res_mnar = mi.analyze(imps_mnar)
+    add_summary_row(f"MI delta = {d_val:+.1f} (trt=1)", "MNAR", res_mnar)
+
+decision_df = pd.DataFrame(summary_rows)
+print("5.4. PODSUMOWANIE DECYZYJNE PROJEKTU:")
+print(decision_df.to_string(index=False), "\n")
+decision_df.to_csv(OUT_DIR / "podsumowanie_decyzyjne_projektu.csv", index=False)
 
 tytul("Koniec. Wyniki w folderze: " + str(WYNIKI_ROOT))
