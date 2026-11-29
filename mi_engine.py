@@ -174,6 +174,12 @@ def rubin(estimates, variances, vcom: float | None = None, alpha: float = 0.05) 
                 r=r, gamma=gamma, lambda_=lam, efficiency=eff, df_rubin=v_rubin, m=m)
 
 
+# Analiza po imputacji: mamy m "wersji" danych, w kazdej braki uzupelniono troche inaczej.
+# Na kazdej wersji osobno liczymy te sama ANCOVA (jak gdyby danych nigdy nie brakowalo),
+# a potem skladamy m wynikow w jeden regulami Rubina: wynik koncowy to srednia z m oszacowan,
+# a jego niepewnosc to zwykly blad z pojedynczej analizy powiekszony o to, jak bardzo
+# wyniki roznia sie miedzy wersjami (czyli o niepewnosc wynikajaca z tego, ze nie znamy
+# prawdziwych brakujacych wartosci). Zwraca tabele: parametr -> oszacowanie, SE, CI, p itd.
 def analyze(imputed_list: list[pd.DataFrame], small_sample: bool = True, **ancova_kw) -> pd.DataFrame:
     """ANCOVA na kazdym uzupelnionym zbiorze + laczenie regulami Rubina
     small_sample=True -> stopnie swobody z vcom = n - p """
@@ -186,6 +192,14 @@ def analyze(imputed_list: list[pd.DataFrame], small_sample: bool = True, **ancov
     return pd.DataFrame(rows).set_index("parametr")
 
 
+# "Wynik wzorcowy" do sprawdzenia, czy imputacja dziala poprawnie.
+# Kazda imputacja wstawia w miejsce braku: przewidywanie z regresji + losowy szum.
+# Szum ma srednio zero, wiec gdyby zrobic nieskonczenie wiele imputacji, losowosc by sie
+# "usrednila" i oszacowanie zbiegloby do wyniku ANCOVA na danych, w ktorych braki
+# uzupelniono po prostu przewidywaniami z regresji (bez szumu). Ta funkcja liczy wlasnie
+# ten wynik - srednia z MI (np. b1 dla trt) powinna byc mu bliska, inaczej cos jest nie tak.
+# Uwaga: to tylko punkt odniesienia dla oszacowan punktowych; bledy standardowe z tej
+# metody sa zanizone (traktuje przewidywania jak prawdziwe dane), wiec nie sluza do wnioskowania.
 def regression_imputation_limit(df, y=Y_VAR, covars=IMP_COVARS, class_vars=IMP_CLASS,
                                 base=BASE_VAR, **kw) -> dict:
     """Granica oszacowania punktowego MI przy m -> inf dla parametrow liniowych:

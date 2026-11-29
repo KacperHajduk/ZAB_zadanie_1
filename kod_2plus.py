@@ -1,9 +1,10 @@
-# -*- coding: utf-8 -*-
 # Zaawansowana analityka biznesowa - Zadanie 1 (wersja A), zbior ka02
-# Czesc 1: analiza struktury danych i brakow danych
-# Czesc 2: ocena mechanizmu brakow danych + model ANCOVA przy zalozeniu MCAR
-# Czesc 3: imputacja wielokrotna i model ANCOVA przy zalozeniu MAR
-# Czesc 3c: scenariusz MNAR i analiza punktu krytycznego (tipping point)
+# Struktura wynikow (folder wyniki/):
+#   wyniki/1          - analiza struktury danych i brakow danych
+#   wyniki/2          - ocena mechanizmu brakow danych + model ANCOVA przy zalozeniu MCAR
+#   wyniki/3_mcar_mar - imputacja wielokrotna (MAR) i porownanie z ANCOVA na danych kompletnych (MCAR)
+#   wyniki/3_mnar     - scenariusz MNAR i analiza punktu krytycznego (tipping point)
+#   wyniki/4_5        - diagnostyka imputacji wielokrotnej i podsumowanie projektu
 import sys
 from pathlib import Path
 
@@ -62,7 +63,7 @@ df["stan"] = np.where(df["m"] == 1, "brak", "obserwowane")
 df["t1"] = (df["trt"] == 1).astype(int)          # 1 = czynnik, 0 = kontrola
 
 
-# CZESC 1: analiza struktury danych i brakow danych
+# WYNIKI/1: analiza struktury danych i brakow danych
 WYNIKI = WYNIKI_ROOT / "1"
 WYNIKI.mkdir(exist_ok=True)
 
@@ -84,7 +85,7 @@ ciagle = ["y_t1", "x1", "y_t2", "chg"]
 kompl = df[df["m"] == 0]
 
 
-# 2. jakosc danych 
+# 2. jakosc danych
 tytul("1.2 Jakosc danych")
 print("Duplikaty:", df.duplicated(subset=["y_t1", "x1", "trt", "x2", "y_t2"]).sum())
 print("Wartosci trt:", sorted(df["trt"].unique().tolist()))
@@ -103,7 +104,7 @@ print(odst)
 odst.to_csv(WYNIKI / "t02_odstajace.csv")
 
 
-# 3. cechy ciagle 
+# 3. cechy ciagle
 def opis(s):
     s = s.dropna()
     sw = stats.shapiro(s)
@@ -143,7 +144,7 @@ print("(t Welcha dla y_t1 i x1, chi-kwadrat dla x2; |SMD| > 0.1 = nierownowaga)"
 por.to_csv(WYNIKI / "t05_porownanie_grup.csv")
 
 
-# 4. cechy skokowe 
+# 4. cechy skokowe
 tytul("1.4 Cechy skokowe")
 for v in ["trt", "x2"]:
     n = df[v].value_counts().sort_index()
@@ -346,7 +347,7 @@ ax.set_title("Macierz brakow M (czerwony = brak)")
 zapisz(fig, "w10_macierz_brakow.png")
 
 
-# CZESC 2: ocena mechanizmu brakow danych + model ANCOVA przy zalozeniu MCAR
+# WYNIKI/2: ocena mechanizmu brakow danych + model ANCOVA przy zalozeniu MCAR
 WYNIKI = WYNIKI_ROOT / "2"
 WYNIKI.mkdir(exist_ok=True)
 tytul("2.1 Dane")
@@ -613,7 +614,7 @@ fig.tight_layout()
 zapisz(fig, "w06_reszty.png")
 
 
-# CZESC 3: imputacja wielokrotna i model ANCOVA przy zalozeniu MAR
+# WYNIKI/3_MCAR_MAR: imputacja wielokrotna i model ANCOVA przy zalozeniu MAR (porownanie z CC/MCAR)
 M = 500          # liczba imputacji
 SEED = 2012      # ziarno
 
@@ -698,12 +699,12 @@ fig.tight_layout(); fig.savefig(OUT_DIR / "mi_b1_rozklad.png", dpi=130)
 print("\nZapisano wyniki w:", OUT_DIR)
 
 
-# CZESC 3c: scenariusz MNAR i analiza punktu krytycznego (tipping point)
+# WYNIKI/3_MNAR: scenariusz MNAR i analiza punktu krytycznego (tipping point)
 from scipy import optimize
 
 M = 500          # liczba imputacji
 SEED = 2012      # ziarno
-REF_FILE = WYNIKI_ROOT / "3_mcar_mar" / "ancova_mar_rubin.csv"   # wynik MAR z czesci 3 (test poprawnosci)
+REF_FILE = WYNIKI_ROOT / "3_mcar_mar" / "ancova_mar_rubin.csv"   # wynik MAR z wyniki/3_mcar_mar (test poprawnosci)
 OUT_DIR = WYNIKI_ROOT / "3_mnar"
 OUT_DIR.mkdir(exist_ok=True)
 tytul("3c Scenariusz MNAR i analiza punktu krytycznego (tipping point)")
@@ -711,8 +712,8 @@ tytul("3c Scenariusz MNAR i analiza punktu krytycznego (tipping point)")
 # Parametry analizy MNAR i analizy wrażliwości
 ALPHA = 0.05
 DELTA_GRID = np.round(np.arange(0, -2.01, -0.1), 2)
-DIFF = "LSM diff 1-2"                     
-KOL = {1: "#08519c", 2: "#e6550d"}        
+DIFF = "LSM diff 1-2"
+KOL = {1: "#08519c", 2: "#e6550d"}
 
 pd.set_option("display.width", 170, "display.max_columns", 25,
               "display.float_format", lambda v: f"{v:,.4f}")
@@ -726,7 +727,7 @@ def zapisz_3c(fig, nazwa):
 
 # Dane
 
-df = pd.read_csv(PLIK)   # swieza kopia danych (bez kolumn pomocniczych z czesci 1-3)
+df = pd.read_csv(PLIK)   # swieza kopia danych (bez kolumn pomocniczych z sekcji 1, 2, 3_mcar_mar)
 # Obliczenie zmiany wyniku między pomiarami
 df["chg"] = df["y_t2"] - df["y_t1"]
 # Podsumowanie liczby obserwacji i braków danych
@@ -775,8 +776,8 @@ tab_tp.to_csv(OUT_DIR / "tipping_trt1.csv", index=False)
 # Wyznaczenie granicy, przy której wynik analizy tipping point traci istotność statystyczną
 
 nieist = tab_tp[tab_tp.p >= ALPHA]
-d_hi = tab_tp.loc[tab_tp.p < ALPHA, "delta"].min()       
-d_lo = nieist["delta"].max() if len(nieist) else np.nan  
+d_hi = tab_tp.loc[tab_tp.p < ALPHA, "delta"].min()
+d_lo = nieist["delta"].max() if len(nieist) else np.nan
 print(f"Siatka: ostatnie istotne δ = {d_hi}, pierwsze nieistotne δ = {d_lo}")
 
 # Wyznaczenie dokładnego punktu krytycznego delta, w którym wynik traci istotność statystyczną
@@ -850,7 +851,7 @@ podsum = pd.DataFrame({
     "δ": [0.0, DELTA_KRYT],
 }).set_index("scenariusz")
 
-# CZESC 5: diagnostyka imputacji wielokrotnej i podsumowanie projektu
+# WYNIKI/4_5: diagnostyka imputacji wielokrotnej i podsumowanie projektu
 OUT_DIR = WYNIKI_ROOT / "4_5"
 OUT_DIR.mkdir(exist_ok=True)
 tytul("5. Diagnostyka imputacji wielokrotnej i podsumowanie projektu")
